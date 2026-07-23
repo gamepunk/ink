@@ -46,7 +46,6 @@ upx:
     goarch: [amd64, arm64, "386", arm]
     compress: best
     lzma: true
-    extra_flags: [--force-macos]
 
 checksum:
   name_template: checksums.txt
