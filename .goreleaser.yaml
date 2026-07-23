@@ -33,7 +33,7 @@ builds:
       - -X main.date={{.Date}}
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: >-
       {{ .ProjectName }}_{{ .Os }}_{{ .Arch }}
     files:
@@ -49,16 +49,6 @@ upx:
 
 checksum:
   name_template: checksums.txt
-
-brews:
-  - name: ink
-    repository:
-      owner: gamepunk
-      name: homebrew-ink-cli
-    homepage: https://inksky.org
-    description: "E-reader CLI toolkit: highlights, screensavers, conversion, and maintenance"
-    license: MIT
-    directory: Formula
 
 changelog:
   sort: asc
