@@ -1,0 +1,255 @@
+# Kindle firmware & model database
+# order: smaller = shown first within group
+
+- key: kindle_paperwhite_12th
+  model: Kindle Paperwhite
+  gen: 12th Gen (2024)
+  group: Paperwhite
+  order: 1
+  resolution: 1236×1648
+  dpi: 300
+  versions:
+    - version: "5.19.5"
+      url: https://www.amazon.com/-/zh/update_KindlePaperwhite_12th_Gen_2024
+
+- key: kindle_paperwhite_11th
+  model: Kindle Paperwhite
+  gen: 11th Gen (2021)
+  group: Paperwhite
+  order: 2
+  resolution: 1236×1648
+  dpi: 300
+  versions:
+    - version: "5.19.2"
+      url: https://www.amazon.com/-/zh/update_Kindle_Paperwhite_11th_Gen
+
+- key: kindle_paperwhite_10th
+  model: Kindle Paperwhite
+  gen: 10th Gen (2018)
+  group: Paperwhite
+  order: 3
+  resolution: 1072×1448
+  dpi: 300
+  versions:
+    - version: "5.18.1.1.1"
+      url: https://www.amazon.com/-/zh/update_Kindle_Paperwhite_10th_Gen
+
+- key: kindle_paperwhite_7th
+  model: Kindle Paperwhite
+  gen: 7th Gen (2015)
+  group: Paperwhite
+  order: 4
+  resolution: 1072×1448
+  dpi: 300
+  versions:
+    - version: "5.16.2.1.1"
+      url: https://www.amazon.com/-/zh/update_Kindle_Paperwhite_7th_Gen
+
+- key: kindle_paperwhite_6th
+  model: Kindle Paperwhite
+  gen: 6th Gen (2013)
+  group: Paperwhite
+  order: 5
+  resolution: 758×1024
+  dpi: 212
+  versions:
+    - version: "5.12.2.2"
+      url: https://www.amazon.com/-/zh/update_Kindle_Paperwhite_6th_Gen
+
+- key: kindle_paperwhite_5th
+  model: Kindle Paperwhite
+  gen: 5th Gen (2012)
+  group: Paperwhite
+  order: 6
+  resolution: 758×1024
+  dpi: 212
+  versions:
+    - version: "5.6.1.1"
+      url: https://s3.amazonaws.com/G7G_FirmwareUpdates_WebDownloads/update_kindle_5.6.1.1.bin
+
+- key: kindle_scribe_3rd
+  model: Kindle Scribe
+  gen: 3rd Gen (2024)
+  group: Scribe
+  order: 1
+  resolution: 1860×2480
+  dpi: 300
+  versions:
+    - version: "5.19.5"
+      url: https://www.amazon.com/-/zh/update_kindle_scribe_3rd_generation
+
+- key: kindle_scribe_nolight
+  model: Kindle Scribe
+  gen: 3rd Gen (no light)
+  group: Scribe
+  order: 2
+  resolution: 1860×2480
+  dpi: 300
+  versions:
+    - version: "5.19.5"
+      url: https://www.amazon.com/-/zh/update_kindle_scribe_3rd_generation
+
+- key: kindle_scribe_colorsoft_1st
+  model: Kindle Scribe Colorsoft
+  gen: 1st Gen (2024)
+  group: Scribe
+  order: 3
+  resolution: 1860×2480
+  dpi: 300
+  versions:
+    - version: "5.19.5"
+      url: https://www.amazon.com/-/zh/update_kindle_scribe_colorsoft_1st_generation
+
+- key: kindle_scribe_2024
+  model: Kindle Scribe
+  gen: 2024 Release
+  group: Scribe
+  order: 4
+  resolution: 1860×2480
+  dpi: 300
+  versions:
+    - version: "5.19.5"
+      url: https://www.amazon.com/-/zh/update_Kindle_Scribe_2024
+
+- key: kindle_scribe_1st
+  model: Kindle Scribe
+  gen: 1st Gen (2022)
+  group: Scribe
+  order: 5
+  resolution: 1860×2480
+  dpi: 300
+  versions:
+    - version: "5.19.5"
+      url: https://www.amazon.com/-/zh/update_Kindle_Scribe
+
+- key: kindle_oasis_10th
+  model: Kindle Oasis
+  gen: 10th Gen (2019)
+  group: Oasis
+  order: 1
+  resolution: 1264×1680
+  dpi: 300
+  versions:
+    - version: "5.18.2"
+      url: https://www.amazon.com/-/zh/update_Kindle_Oasis_10th_Gen
+
+- key: kindle_oasis_9th
+  model: Kindle Oasis
+  gen: 9th Gen (2017)
+  group: Oasis
+  order: 2
+  resolution: 1264×1680
+  dpi: 300
+  versions:
+    - version: "5.16.2.1.1"
+      url: https://www.amazon.com/-/zh/update_Kindle_Oasis_9th_Gen
+
+- key: kindle_oasis_8th
+  model: Kindle Oasis
+  gen: 8th Gen (2016)
+  group: Oasis
+  order: 3
+  resolution: 1072×1448
+  dpi: 300
+  versions:
+    - version: "5.16.2.1.1"
+      url: https://www.amazon.com/-/zh/update_Kindle_Oasis_8th_Gen
+
+- key: kindle_colorsoft_1st
+  model: Kindle Colorsoft
+  gen: 1st Gen (2024)
+  group: Colorsoft
+  order: 1
+  resolution: 1264×1680
+  dpi: 300
+  versions:
+    - version: "5.19.5"
+      url: https://www.amazon.com/-/zh/update_Kindle_Colorsoft_2024
+
+- key: kindle_11th_2024
+  model: Kindle
+  gen: 11th Gen (2024)
+  group: Kindle
+  order: 1
+  resolution: 1072×1448
+  dpi: 300
+  versions:
+    - version: "5.19.5"
+      url: https://www.amazon.com/-/zh/update_Kindle_11th_Gen_2024
+
+- key: kindle_11th
+  model: Kindle
+  gen: 11th Gen (2022)
+  group: Kindle
+  order: 2
+  resolution: 1072×1448
+  dpi: 300
+  versions:
+    - version: "5.19.2"
+      url: https://www.amazon.com/-/zh/update_Kindle_11th_Gen
+
+- key: kindle_10th
+  model: Kindle
+  gen: 10th Gen (2019)
+  group: Kindle
+  order: 3
+  resolution: 800×600
+  dpi: 167
+  versions:
+    - version: "5.18.1.1.1"
+      url: https://www.amazon.com/-/zh/update_Kindle_10th_Gen
+
+- key: kindle_8th
+  model: Kindle
+  gen: 8th Gen (2016)
+  group: Kindle
+  order: 4
+  resolution: 800×600
+  dpi: 167
+  versions:
+    - version: "5.16.2.1.1"
+      url: https://www.amazon.com/-/zh/update_Kindle_8th_Gen
+
+- key: kindle_7th
+  model: Kindle
+  gen: 7th Gen (2014)
+  group: Kindle
+  order: 5
+  resolution: 800×600
+  dpi: 167
+  versions:
+    - version: "5.12.2.2"
+      url: https://www.amazon.com/-/zh/update_Kindle_7th_Gen
+
+- key: kindle_4th_5th
+  model: Kindle
+  gen: 4th/5th Gen
+  group: Kindle
+  order: 6
+  resolution: 800×600
+  dpi: 167
+  versions:
+    - version: "4.1.4"
+      url: https://firmwareupdates.s3.amazonaws.com/1435/Update_2692310002-3543630001.bin
+
+- key: kindle_voyage
+  model: Kindle Voyage
+  gen: 7th Gen (2014)
+  group: Voyage
+  order: 1
+  resolution: 1072×1448
+  dpi: 300
+  versions:
+    - version: "5.13.6"
+      url: https://www.amazon.com/-/zh/update_Kindle_Voyage_7th_Gen
+
+- key: kindle_touch
+  model: Kindle Touch
+  gen: 4th Gen (2011)
+  group: Touch
+  order: 1
+  resolution: 800×600
+  dpi: 167
+  versions:
+    - version: "5.3.7.3"
+      url: https://s3.amazonaws.com/G7G_FirmwareUpdates_WebDownloads/update_kindle_5.3.7.3.bin

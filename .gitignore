@@ -1,0 +1,17 @@
+# binary
+/ink
+ink.*
+dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# macOS
+.DS_Store
+
+# Go
+*.test
+*.out
