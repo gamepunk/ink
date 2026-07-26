@@ -2,6 +2,7 @@ package ebook
 
 import (
 	"archive/zip"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,6 +129,113 @@ func TestExtractTag(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("extractTag(%q, %q) = %q, want %q", tc.html, tc.tag, got, tc.want)
 		}
+	}
+}
+
+func TestExtractArticleTagSelector(t *testing.T) {
+	page := `<html><body><nav>menu</nav><article><p>Hello world.</p></article></body></html>`
+	got := extractArticle(page)
+	if !strings.Contains(got, "Hello world.") || strings.Contains(got, "menu") {
+		t.Errorf("extractArticle picked the wrong container: %q", got)
+	}
+}
+
+func TestExtractArticleClassSelector(t *testing.T) {
+	// Regression test: previously the ".post-content" / "#content" /
+	// "[role=\"main\"]" selectors were compared against the HTML text
+	// literally (searching for the string "<.post-content"), which never
+	// occurs in real markup, so those selectors were permanently dead
+	// code. This checks they now match real attribute-based containers.
+	page := `<html><body><header>nav stuff</header>` +
+		`<div class="sidebar widget">ignore me</div>` +
+		`<div class="post-content"><p>Real article text.</p></div>` +
+		`</body></html>`
+	got := extractArticle(page)
+	if !strings.Contains(got, "Real article text.") {
+		t.Errorf("extractArticle did not find .post-content container: %q", got)
+	}
+	if strings.Contains(got, "ignore me") {
+		t.Errorf("extractArticle picked up unrelated sidebar content: %q", got)
+	}
+}
+
+func TestExtractArticleFallsBackToWholePage(t *testing.T) {
+	page := `<html><body><p>Just a plain page, no article/main wrapper.</p></body></html>`
+	got := extractArticle(page)
+	if !strings.Contains(got, "Just a plain page") {
+		t.Errorf("extractArticle fallback should return the whole page, got: %q", got)
+	}
+}
+
+func TestHTMLToParagraphs(t *testing.T) {
+	fragment := `<article><script>alert(1)</script><p>Hello <b>world</b> &amp; friends.</p><p>Second paragraph.</p></article>`
+	got := htmlToParagraphs(fragment)
+	want := []string{"Hello world & friends.", "Second paragraph."}
+	if len(got) != len(want) {
+		t.Fatalf("htmlToParagraphs = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("paragraph %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+	for _, p := range got {
+		if strings.Contains(p, "alert(1)") {
+			t.Errorf("script content leaked into paragraphs: %q", p)
+		}
+	}
+}
+
+func TestBuildEPUBEscapesContentAsRenderedParagraphsNotLiteralTags(t *testing.T) {
+	// Regression test for the double-escaping bug: BuildEPUB used to run
+	// EscapeXML over the raw extracted HTML fragment, which turned every
+	// "<p>" in the article into the literal text "&lt;p&gt;" visible to
+	// the reader instead of an actual rendered paragraph.
+	result := &FetchResult{
+		Title:   "A & B",
+		Content: `<article><p>Price: $5 &lt; $10, ok?</p></article>`,
+		Domain:  "example.com",
+	}
+
+	dir := t.TempDir()
+	outPath := filepath.Join(dir, "test.epub")
+	if err := BuildEPUB(result, "https://example.com/a", outPath); err != nil {
+		t.Fatalf("BuildEPUB: %v", err)
+	}
+
+	r, err := zip.OpenReader(outPath)
+	if err != nil {
+		t.Fatalf("opening generated epub: %v", err)
+	}
+	defer r.Close()
+
+	var contentHTML string
+	for _, f := range r.File {
+		if f.Name == "content.html" {
+			rc, err := f.Open()
+			if err != nil {
+				t.Fatalf("opening content.html: %v", err)
+			}
+			data, err := io.ReadAll(rc)
+			rc.Close()
+			if err != nil {
+				t.Fatalf("reading content.html: %v", err)
+			}
+			contentHTML = string(data)
+		}
+	}
+	if contentHTML == "" {
+		t.Fatal("content.html not found in generated epub")
+	}
+
+	if !strings.Contains(contentHTML, "<p>Price: $5 &lt; $10, ok?</p>") {
+		t.Errorf("expected a rendered <p> paragraph with text escaped, got: %s", contentHTML)
+	}
+	if strings.Contains(contentHTML, "&lt;p&gt;") || strings.Contains(contentHTML, "&lt;article&gt;") {
+		t.Errorf("content.html contains literal escaped tags (double-escaping bug): %s", contentHTML)
+	}
+	if !strings.Contains(contentHTML, "<title>A &amp; B</title>") {
+		t.Errorf("expected escaped title, got: %s", contentHTML)
 	}
 }
 

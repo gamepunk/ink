@@ -67,6 +67,21 @@ func resolveModelKey(modelFlag string) (modelKey, displayName string, err error)
 	return dev.ModelKey(), dev.Model(), nil
 }
 
+// detectCurrentFirmware returns the installed firmware version of the
+// connected device, or "unknown" if the model was given explicitly via
+// --model (so there's no specific connected device to read from) or if no
+// device is connected / detection failed.
+func detectCurrentFirmware(modelFlag string) string {
+	if modelFlag != "" {
+		return "unknown"
+	}
+	dev, err := ereader.Detect()
+	if err != nil || dev == nil {
+		return "unknown"
+	}
+	return dev.Firmware()
+}
+
 func newFirmwareCheckCmd() *cobra.Command {
 	var modelFlag string
 
@@ -79,14 +94,7 @@ func newFirmwareCheckCmd() *cobra.Command {
 				return err
 			}
 
-			current := "unknown"
-			if modelFlag == "" {
-				dev, _ := ereader.Detect()
-				if dev != nil {
-					current = dev.Firmware()
-				}
-			}
-
+			current := detectCurrentFirmware(modelFlag)
 			latest, available := kindle.CheckFirmware(modelKey, current)
 
 			fmt.Printf("\n%s  Firmware Status%s\n", bold, reset)
@@ -128,13 +136,7 @@ func newFirmwareHistoryCmd() *cobra.Command {
 				return fmt.Errorf("no firmware data for %s", displayName)
 			}
 
-			current := "unknown"
-			if modelFlag == "" {
-				dev, _ := ereader.Detect()
-				if dev != nil {
-					current = dev.Firmware()
-				}
-			}
+			current := detectCurrentFirmware(modelFlag)
 
 			fmt.Printf("\n%s  %s — Firmware History%s\n", bold, displayName, reset)
 			fmt.Printf("  %s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n", dim, reset)
@@ -211,8 +213,15 @@ func downloadDirect(url string, args []string) error {
 		return err
 	}
 
-	info, _ := os.Stat(outPath)
-	fmt.Printf("Saved %s (%d MB)\n", outPath, info.Size()/(1024*1024))
+	// The download itself succeeded, so failing to stat the file we just
+	// wrote would be surprising — but it's not impossible (e.g. something
+	// else removed it, a permissions/filesystem quirk), and info would be
+	// nil here, so we can't just call info.Size() unconditionally.
+	if info, err := os.Stat(outPath); err == nil {
+		fmt.Printf("Saved %s (%d MB)\n", outPath, info.Size()/(1024*1024))
+	} else {
+		fmt.Printf("Saved %s\n", outPath)
+	}
 	fmt.Println("To install: copy to Kindle root → Settings → Update Your Kindle")
 	return nil
 }
@@ -295,18 +304,25 @@ func runFirmwareInteractive(cobraCmd *cobra.Command, args []string) error {
 	return openBrowser(url)
 }
 
+// readNumber prompts until the user enters a valid 1-based index, "q", or
+// closes stdin (EOF reads back as ""). It loops rather than recursing on
+// invalid input — the original recursive version would grow one stack
+// frame per bad line, which is unbounded if input is piped from something
+// noisy instead of typed by a human.
 func readNumber(max int) int {
-	fmt.Printf("\n  Enter number (1-%d, or q to quit): ", max)
 	r := bufio.NewReader(os.Stdin)
-	line, _ := r.ReadString('\n')
-	line = strings.TrimSpace(line)
-	if line == "q" || line == "" {
-		return -1
+	for {
+		fmt.Printf("\n  Enter number (1-%d, or q to quit): ", max)
+		line, _ := r.ReadString('\n')
+		line = strings.TrimSpace(line)
+		if line == "q" || line == "" {
+			return -1
+		}
+		n, err := strconv.Atoi(line)
+		if err != nil || n < 1 || n > max {
+			fmt.Printf("  %sInvalid, try again%s\n", red, reset)
+			continue
+		}
+		return n - 1
 	}
-	n, err := strconv.Atoi(line)
-	if err != nil || n < 1 || n > max {
-		fmt.Printf("  %sInvalid, try again%s\n", red, reset)
-		return readNumber(max)
-	}
-	return n - 1
 }

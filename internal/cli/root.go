@@ -7,8 +7,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// color codes
-const (
+// color codes. These start as real ANSI escapes and are blanked out in
+// init() when output shouldn't be colored (piped to a file, NO_COLOR set,
+// etc.) — every command in this package just uses these as plain strings,
+// so nothing else needs to change based on where output is going.
+var (
 	bold    = "\033[1m"
 	dim     = "\033[2m"
 	reset   = "\033[0m"
@@ -19,6 +22,30 @@ const (
 	magenta = "\033[35m"
 	cyan    = "\033[36m"
 )
+
+func init() {
+	if !colorEnabled() {
+		bold, dim, reset = "", "", ""
+		red, green, yellow = "", "", ""
+		blue, magenta, cyan = "", "", ""
+	}
+}
+
+// colorEnabled decides whether it's safe to write ANSI color codes to
+// stdout. Two things disable color: the NO_COLOR convention
+// (https://no-color.org), and stdout not being a terminal — e.g.
+// `ink stats file.txt > out.txt` or piping into another program, where raw
+// escape codes would otherwise pollute the file/next command's input.
+func colorEnabled() bool {
+	if _, set := os.LookupEnv("NO_COLOR"); set {
+		return false
+	}
+	info, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
+}
 
 // NewRootCmd creates the root ink command.
 func NewRootCmd() *cobra.Command {

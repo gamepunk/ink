@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -117,6 +118,11 @@ func ModelInfo(modelKey string) (model, gen, resolution string, dpi int) {
 // DownloadFirmware fetches a firmware .bin from a URL and saves it locally.
 func DownloadFirmware(url, outPath string) error {
 	client := &http.Client{
+		// Firmware images are tens to hundreds of MB, so this needs to be
+		// generous, but it still must be bounded — otherwise a stalled
+		// connection (e.g. Amazon's CDN hanging mid-transfer) leaves `ink`
+		// unresponsive forever with no way out but Ctrl+C.
+		Timeout: 10 * time.Minute,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return nil
 		},

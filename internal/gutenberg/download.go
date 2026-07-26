@@ -1,13 +1,15 @@
 package gutenberg
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/gamepunk/ink-cli/internal/httpx"
 )
 
 // BookResult holds a search result from Project Gutenberg.
@@ -16,25 +18,29 @@ type BookResult struct {
 	Title string
 }
 
+// searchResultLimit caps how many hits Search returns to the caller.
+const searchResultLimit = 10
+
 // DownloadByID downloads an ebook from Project Gutenberg by its ID.
 func DownloadByID(id int) (string, int64, error) {
 	epubURL := fmt.Sprintf("https://www.gutenberg.org/ebooks/%d.epub.images", id)
 	noImgURL := fmt.Sprintf("https://www.gutenberg.org/ebooks/%d.epub.noimages", id)
 
-	resp, err := http.Get(epubURL)
+	resp, err := httpx.GetForDownload(epubURL)
 	if err != nil || resp.StatusCode != 200 {
 		if resp != nil {
 			resp.Body.Close()
 		}
-		resp, err = http.Get(noImgURL)
+		resp, err = httpx.GetForDownload(noImgURL)
 	}
 	if err != nil {
 		return "", 0, fmt.Errorf("download error: %w", err)
 	}
+	defer resp.Body.Close()
+
 	if resp.StatusCode != 200 {
 		return "", 0, fmt.Errorf("ebook #%d not found", id)
 	}
-	defer resp.Body.Close()
 
 	filename := fmt.Sprintf("pg%d.epub", id)
 	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
@@ -56,67 +62,69 @@ func DownloadByID(id int) (string, int64, error) {
 	return filename, n, nil
 }
 
+// gutendexResponse mirrors the relevant subset of gutendex.com's JSON API.
+// Using a typed struct instead of scanning the raw body for `"id":` /
+// `"title":"` markers means we get correctly-escaped strings (titles with
+// embedded quotes, unicode, etc.) for free, and we stop silently producing
+// garbage the moment the upstream API adds or reorders fields.
+type gutendexResponse struct {
+	Results []struct {
+		ID    int    `json:"id"`
+		Title string `json:"title"`
+	} `json:"results"`
+}
+
 // Search searches Project Gutenberg for books matching a query.
 func Search(query string) ([]BookResult, error) {
-	searchURL := fmt.Sprintf("https://gutendex.com/books/?%s", url.QueryEscape("search")+"="+url.QueryEscape(query))
-	resp, err := http.Get(searchURL)
+	searchURL := "https://gutendex.com/books/?search=" + url.QueryEscape(query)
+	resp, err := httpx.Get(searchURL)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("gutendex search failed (HTTP %d)", resp.StatusCode)
 	}
-	body := string(data)
+
+	var parsed gutendexResponse
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return nil, fmt.Errorf("parsing gutendex response: %w", err)
+	}
 
 	var results []BookResult
-	for {
-		idx := strings.Index(body, "\"id\":")
-		if idx == -1 {
-			break
+	for _, r := range parsed.Results {
+		if r.ID <= 0 {
+			continue
 		}
-		idEnd := strings.IndexAny(body[idx+5:], ",}\n")
-		if idEnd == -1 {
-			break
-		}
-		idStr := strings.TrimSpace(body[idx+5 : idx+5+idEnd])
-		id, _ := strconv.Atoi(idStr)
-
-		titleIdx := strings.Index(body[idx:], "\"title\":\"")
-		title := ""
-		if titleIdx != -1 {
-			titleStart := idx + titleIdx + 9
-			titleEnd := strings.Index(body[titleStart:], "\"")
-			if titleEnd != -1 {
-				title = body[titleStart : titleStart+titleEnd]
-			}
-		}
-
-		if id > 0 {
-			results = append(results, BookResult{ID: id, Title: title})
-		}
-		body = body[idx+5:]
-		if len(results) >= 10 {
+		results = append(results, BookResult{ID: r.ID, Title: r.Title})
+		if len(results) >= searchResultLimit {
 			break
 		}
 	}
 
 	if len(results) == 0 {
-		results, err = searchFallback(query)
+		return searchFallback(query)
 	}
-
-	return results, err
+	return results, nil
 }
 
+// searchFallback scrapes the human-facing search page when the gutendex API
+// is unreachable or returns no results. This path stays string-based since
+// there's no JSON API to fall back on — gutenberg.org's search page is HTML.
+// It's intentionally best-effort: any parsing miss just yields fewer results,
+// never a crash.
 func searchFallback(query string) ([]BookResult, error) {
-	searchURL := fmt.Sprintf("https://www.gutenberg.org/ebooks/search/?%s&submit_search=Go%%21", url.QueryEscape("query")+"="+url.QueryEscape(query))
-	resp, err := http.Get(searchURL)
+	searchURL := "https://www.gutenberg.org/ebooks/search/?query=" + url.QueryEscape(query) + "&submit_search=Go%21"
+	resp, err := httpx.Get(searchURL)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("gutenberg.org search failed (HTTP %d)", resp.StatusCode)
+	}
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -126,7 +134,7 @@ func searchFallback(query string) ([]BookResult, error) {
 
 	var results []BookResult
 	for {
-		liIdx := strings.Index(body, "<li class=\"booklink\">")
+		liIdx := strings.Index(body, `<li class="booklink">`)
 		if liIdx == -1 {
 			break
 		}
@@ -144,6 +152,9 @@ func searchFallback(query string) ([]BookResult, error) {
 			results = append(results, BookResult{ID: id, Title: query})
 		}
 		body = body[liIdx+20:]
+		if len(results) >= searchResultLimit {
+			break
+		}
 	}
 	return results, nil
 }

@@ -3,43 +3,50 @@ package ebook
 import (
 	"archive/zip"
 	"fmt"
+	"html"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
+
+	"github.com/gamepunk/ink-cli/internal/httpx"
 )
 
 // FetchResult holds the result of a webpage fetch.
 type FetchResult struct {
 	Title   string
-	Content string
+	Content string // raw extracted HTML fragment; rendered into paragraphs by BuildEPUB
 	Domain  string
 }
 
 // FetchWebpage downloads a webpage and extracts article content.
 func FetchWebpage(targetURL string) (*FetchResult, error) {
-	resp, err := http.Get(targetURL)
+	resp, err := httpx.Get(targetURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch error: %w", err)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("fetch error: HTTP %d for %s", resp.StatusCode, targetURL)
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
 	}
-	html := string(body)
+	pageHTML := string(body)
 
-	title := extractTag(html, "title")
+	title := extractTag(pageHTML, "title")
 	if title == "" {
-		title = extractTag(html, "h1")
+		title = extractTag(pageHTML, "h1")
 	}
 	if title == "" {
 		title = "Saved Article"
 	}
 
-	content := extractArticle(html)
+	content := extractArticle(pageHTML)
 
 	u, err := url.Parse(targetURL)
 	domain := ""
@@ -83,9 +90,28 @@ func BuildEPUB(result *FetchResult, sourceURL, outPath string) error {
 	}
 
 	titleEscaped := EscapeXML(result.Title)
-	bodyEscaped := EscapeXML(result.Content)
+
+	// result.Content is a raw HTML fragment scraped from an arbitrary web
+	// page, so it's neither guaranteed to be well-formed XML nor safe to
+	// XML-escape wholesale (that would just show literal "<p>" tags to the
+	// reader instead of rendered paragraphs). Instead we reduce it to plain
+	// paragraphs and rebuild clean, valid XHTML around them: each paragraph
+	// is escaped individually and wrapped in its own <p>, which is well-
+	// formed regardless of how messy the source markup was.
+	paragraphs := htmlToParagraphs(result.Content)
+	var bodyHTML strings.Builder
+	if len(paragraphs) == 0 {
+		bodyHTML.WriteString("<p>(no readable content could be extracted from this page)</p>")
+	} else {
+		for _, p := range paragraphs {
+			bodyHTML.WriteString("<p>")
+			bodyHTML.WriteString(EscapeXML(p))
+			bodyHTML.WriteString("</p>\n")
+		}
+	}
+
 	articleHTML := fmt.Sprintf(`<?xml version="1.0" encoding="utf-8"?>
-<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>%s</title></head><body>%s</body></html>`, titleEscaped, bodyEscaped)
+<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>%s</title></head><body>%s</body></html>`, titleEscaped, bodyHTML.String())
 
 	ah, err := zw.CreateHeader(&zip.FileHeader{Name: "content.html"})
 	if err != nil {
@@ -118,49 +144,146 @@ func BuildEPUB(result *FetchResult, sourceURL, outPath string) error {
 	return nil
 }
 
-func extractTag(html, tag string) string {
-	openTag := "<" + tag
-	idx := strings.Index(strings.ToLower(html), openTag)
-	if idx == -1 {
+// extractTag returns the text content of the first <tag>...</tag> match,
+// with any nested markup stripped and HTML entities decoded. The `(\s|>)`
+// boundary after the tag name matters: without it, "<title" would also
+// match the start of a hypothetical "<titlebar>" tag.
+func extractTag(pageHTML, tag string) string {
+	re := regexp.MustCompile(`(?is)<` + tag + `(\s[^>]*)?>(.*?)</` + tag + `\s*>`)
+	m := re.FindStringSubmatch(pageHTML)
+	if m == nil {
 		return ""
 	}
-	closeIdx := strings.Index(html[idx:], ">")
-	if closeIdx == -1 {
-		return ""
-	}
-	endTag := "</" + tag
-	endIdx := strings.Index(strings.ToLower(html[idx+closeIdx+1:]), endTag)
-	if endIdx == -1 {
-		return ""
-	}
-	inner := html[idx+closeIdx+1 : idx+closeIdx+1+endIdx]
-	for {
-		ti := strings.Index(inner, "<")
-		if ti == -1 {
-			break
-		}
-		tj := strings.Index(inner[ti:], ">")
-		if tj == -1 {
-			break
-		}
-		inner = inner[:ti] + inner[ti+tj+1:]
-	}
-	return strings.TrimSpace(inner)
+	return strings.TrimSpace(html.UnescapeString(stripTags(m[2])))
 }
 
-func extractArticle(html string) string {
-	for _, sel := range []string{"article", "main", `[role="main"]`, ".post-content", ".article-body", "#content"} {
-		idx := strings.Index(strings.ToLower(html), "<"+sel)
-		if idx == -1 {
-			continue
-		}
-		end := strings.Index(strings.ToLower(html[idx:]), "</"+sel+">")
-		if end == -1 {
-			continue
-		}
-		return html[idx : idx+end+len("</"+sel+">")]
+var (
+	scriptStyleRe = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>.*?</(?:script|style)\s*>`)
+	commentRe     = regexp.MustCompile(`(?s)<!--.*?-->`)
+	openTagRe     = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9]*)([^>]*)>`)
+	blockBreakRe  = regexp.MustCompile(`(?i)</?(?:p|div|br|li|h[1-6]|blockquote|section|article|tr)\b[^>]*/?>`)
+	tagRe         = regexp.MustCompile(`<[^>]*>`)
+	spaceRunRe    = regexp.MustCompile(`[ \t\r\f\v]+`)
+)
+
+// contentSelector describes one candidate container for the main article
+// text. Selectors are tried in order; the first that matches wins.
+type contentSelector struct {
+	tagName string         // exact tag name to match (e.g. "article"), or "" to match any tag
+	attrRe  *regexp.Regexp // if set, the tag's attribute string must match this
+}
+
+// extractArticle returns the raw HTML fragment of the page's main content
+// container, trying a few common conventions before falling back to the
+// whole page. Unlike a plain substring search, this matches selectors like
+// ".post-content" or "#content" against actual tag attributes rather than
+// literally searching for the CSS-selector syntax as HTML text (which never
+// occurs in real markup and previously made those selectors permanently
+// dead code).
+func extractArticle(pageHTML string) string {
+	cleaned := commentRe.ReplaceAllString(pageHTML, "")
+
+	selectors := []contentSelector{
+		{tagName: "article"},
+		{tagName: "main"},
+		{attrRe: regexp.MustCompile(`(?i)\brole\s*=\s*["']main["']`)},
+		{attrRe: regexp.MustCompile(`(?i)\bclass\s*=\s*["'][^"']*\bpost-content\b`)},
+		{attrRe: regexp.MustCompile(`(?i)\bclass\s*=\s*["'][^"']*\barticle-body\b`)},
+		{attrRe: regexp.MustCompile(`(?i)\bid\s*=\s*["']content["']`)},
 	}
-	return html
+
+	for _, sel := range selectors {
+		if fragment, ok := findElement(cleaned, sel); ok {
+			return fragment
+		}
+	}
+	return cleaned
+}
+
+// findElement scans pageHTML for an opening tag matching sel and, if found,
+// returns the full element (open tag through its matching close tag).
+func findElement(pageHTML string, sel contentSelector) (string, bool) {
+	for _, m := range openTagRe.FindAllStringSubmatchIndex(pageHTML, -1) {
+		tagName := strings.ToLower(pageHTML[m[2]:m[3]])
+		attrs := pageHTML[m[4]:m[5]]
+
+		if sel.tagName != "" && tagName != sel.tagName {
+			continue
+		}
+		if sel.attrRe != nil && !sel.attrRe.MatchString(attrs) {
+			continue
+		}
+		// A self-closing tag (rare for content containers, but cheap to
+		// guard against) has no body to extract.
+		if strings.HasSuffix(strings.TrimSpace(attrs), "/") {
+			continue
+		}
+
+		start := m[0]
+		end, ok := findMatchingClose(pageHTML, m[1], tagName)
+		if !ok {
+			continue
+		}
+		return pageHTML[start:end], true
+	}
+	return "", false
+}
+
+// findMatchingClose scans forward from pos, tracking nested open/close tags
+// of tagName, and returns the index just past the matching closing tag.
+// This handles a container that contains further nested instances of the
+// same tag (e.g. an <article> wrapping another <article>), which a naive
+// "find the next </tag>" search would get wrong.
+func findMatchingClose(pageHTML string, pos int, tagName string) (int, bool) {
+	openRe := regexp.MustCompile(`(?i)<` + tagName + `(\s[^>]*)?>`)
+	closeRe := regexp.MustCompile(`(?i)</` + tagName + `\s*>`)
+
+	depth := 1
+	for {
+		rest := pageHTML[pos:]
+		closeLoc := closeRe.FindStringIndex(rest)
+		if closeLoc == nil {
+			return 0, false
+		}
+		openLoc := openRe.FindStringIndex(rest)
+		if openLoc != nil && openLoc[0] < closeLoc[0] {
+			depth++
+			pos += openLoc[1]
+			continue
+		}
+		depth--
+		pos += closeLoc[1]
+		if depth == 0 {
+			return pos, true
+		}
+	}
+}
+
+// htmlToParagraphs reduces an HTML fragment to a slice of plain-text
+// paragraphs: script/style/comments are dropped, block-level element
+// boundaries become paragraph breaks, remaining tags are stripped, and
+// entities are decoded. Used to turn arbitrary scraped markup into safe,
+// well-formed XHTML content (see BuildEPUB).
+func htmlToParagraphs(fragment string) []string {
+	cleaned := scriptStyleRe.ReplaceAllString(fragment, "")
+	cleaned = commentRe.ReplaceAllString(cleaned, "")
+	cleaned = blockBreakRe.ReplaceAllString(cleaned, "\n")
+	cleaned = tagRe.ReplaceAllString(cleaned, "")
+	cleaned = html.UnescapeString(cleaned)
+
+	var paragraphs []string
+	for _, line := range strings.Split(cleaned, "\n") {
+		line = strings.TrimSpace(spaceRunRe.ReplaceAllString(line, " "))
+		if line != "" {
+			paragraphs = append(paragraphs, line)
+		}
+	}
+	return paragraphs
+}
+
+// stripTags removes all "<...>" markup, keeping only text content.
+func stripTags(s string) string {
+	return tagRe.ReplaceAllString(s, "")
 }
 
 // EscapeXML escapes special XML characters.
